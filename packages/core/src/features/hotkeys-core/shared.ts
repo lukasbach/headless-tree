@@ -1,4 +1,8 @@
-import { HotkeysConfig, TreeInstance } from "../../types/core";
+import {
+  CustomHotkeysConfig,
+  HotkeysConfig,
+  TreeInstance,
+} from "../../types/core";
 import { HotkeyConfig, HotkeysCoreDataRef } from "./types";
 
 // e.code may be empty or "Unidentified" on mobile virtual keyboards
@@ -61,15 +65,34 @@ const testHotkeyMatch = (
   return doKeysMatch && isEnabled && pressedKeys.size === supposedKeys.length;
 };
 
+const mergeHotkeyConfig = (
+  preset: Partial<HotkeyConfig<any>> | undefined,
+  custom: Partial<HotkeyConfig<any>> | undefined,
+) => ({ ...preset, ...custom }) as Partial<HotkeyConfig<any>>;
+
 const findHotkeyMatch = (
   pressedKeys: Set<string>,
   tree: TreeInstance<any>,
-  config1: HotkeysConfig<any>,
-  config2: HotkeysConfig<any>,
+  presets: HotkeysConfig<any>,
+  custom: CustomHotkeysConfig<any> | undefined,
 ) => {
-  return Object.entries({ ...config1, ...config2 }).find(([, hotkey]) =>
-    testHotkeyMatch(pressedKeys, tree, hotkey),
-  )?.[0] as keyof HotkeysConfig<any> | undefined;
+  // Merge each hotkey with its preset, so that a partial override such as
+  // `{ focusNextItem: { preventDefault: false } }` keeps the preset's key
+  // combination, and an entry set to `undefined` falls back to the preset.
+  const names = new Set([
+    ...Object.keys(presets),
+    ...Object.keys(custom ?? {}),
+  ]);
+  return [...names].find((name) => {
+    const hotkey = mergeHotkeyConfig(
+      presets[name as keyof HotkeysConfig<any>],
+      custom?.[name as keyof CustomHotkeysConfig<any>],
+    );
+    return (
+      typeof hotkey.hotkey === "string" &&
+      testHotkeyMatch(pressedKeys, tree, hotkey as HotkeyConfig<any>)
+    );
+  }) as keyof HotkeysConfig<any> | undefined;
 };
 
 export const hotkeysCoreController = {
@@ -107,7 +130,7 @@ export const hotkeysCoreController = {
       dataRef.current.pressedKeys,
       tree,
       tree.getHotkeyPresets(),
-      hotkeys as HotkeysConfig<any>,
+      hotkeys,
     );
 
     if (releaseAfterDispatch && resolvedCode) {
@@ -120,12 +143,12 @@ export const hotkeysCoreController = {
       return;
     }
 
-    const hotkeyConfig: HotkeyConfig<any> = {
-      ...tree.getHotkeyPresets()[hotkeyName],
-      ...hotkeys?.[hotkeyName],
-    };
+    const hotkeyConfig = mergeHotkeyConfig(
+      tree.getHotkeyPresets()[hotkeyName],
+      hotkeys?.[hotkeyName],
+    ) as HotkeyConfig<any>;
 
-    if (!hotkeyConfig) {
+    if (typeof hotkeyConfig.handler !== "function") {
       return;
     }
 
