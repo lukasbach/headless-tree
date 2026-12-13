@@ -104,4 +104,38 @@ describe("hotkeys-core shared controller", () => {
       expect(handler).toHaveBeenCalledTimes(1);
     },
   );
+  it("keeps the preset key combination when a hotkey is partially overridden", async () => {
+    const tree = await TestTree.default({
+      hotkeys: { focusNextItem: { preventDefault: false } },
+    })
+      .withFeatures(syncDataLoaderFeature, selectionFeature)
+      .createTestCaseTree();
+
+    const preventDefault = vi.fn();
+    hotkeysCoreController.dispatchKeyDown(
+      tree.instance,
+      tree.instance.getDataRef<HotkeysCoreDataRef>(),
+      { code: "ArrowDown", key: "ArrowDown", preventDefault },
+    );
+
+    expect(tree.instance.getFocusedItem().getId()).toBe("x11");
+    expect(preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("ignores a hotkey that is set to undefined", async () => {
+    const tree = await TestTree.default({
+      hotkeys: { focusNextItem: undefined },
+    })
+      .withFeatures(syncDataLoaderFeature, selectionFeature)
+      .createTestCaseTree();
+
+    expect(() =>
+      hotkeysCoreController.dispatchKeyDown(
+        tree.instance,
+        tree.instance.getDataRef<HotkeysCoreDataRef>(),
+        { code: "ArrowDown", key: "ArrowDown" },
+      ),
+    ).not.toThrow();
+    expect(tree.instance.getFocusedItem().getId()).toBe("x11");
+  });
 });
