@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { TestTree } from "../../test-utils/test-tree";
+import { renamingFeature } from "../renaming/feature";
 import { selectionFeature } from "../selection/feature";
 import { syncDataLoaderFeature } from "../sync-data-loader/feature";
 import { hotkeysCoreController } from "./shared";
@@ -104,4 +105,47 @@ describe("hotkeys-core shared controller", () => {
       expect(handler).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("completes renaming in an input when only preventDefault is overridden", async () => {
+    const onRename = vi.fn();
+    const tree = await TestTree.default({
+      hotkeys: { completeRenaming: { preventDefault: true } },
+      onRename,
+    })
+      .withFeatures(syncDataLoaderFeature, renamingFeature)
+      .createTestCaseTree();
+    tree.item("x11").startRenaming();
+    const preventDefault = vi.fn();
+
+    hotkeysCoreController.dispatchKeyDown(
+      tree.instance,
+      tree.instance.getDataRef<HotkeysCoreDataRef>(),
+      { code: "Enter", preventDefault },
+      { isInputFocused: true },
+    );
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(onRename).toHaveBeenCalledWith(tree.item("x11"), "x11");
+    expect(tree.instance.isRenamingItem()).toBe(false);
+  });
+
+  it("keeps the preset enabled check when remapping a hotkey", async () => {
+    const onTreeHotkey = vi.fn();
+    const tree = await TestTree.default({
+      hotkeys: { completeRenaming: { hotkey: "F3" } },
+      onTreeHotkey,
+    })
+      .withFeatures(syncDataLoaderFeature, renamingFeature)
+      .createTestCaseTree();
+    const dataRef = tree.instance.getDataRef<HotkeysCoreDataRef>();
+    const event = { code: "F3" };
+
+    hotkeysCoreController.dispatchKeyDown(tree.instance, dataRef, event);
+    expect(onTreeHotkey).not.toHaveBeenCalled();
+
+    hotkeysCoreController.dispatchKeyUp(dataRef, event);
+    tree.item("x11").startRenaming();
+    hotkeysCoreController.dispatchKeyDown(tree.instance, dataRef, event);
+    expect(onTreeHotkey).toHaveBeenCalledWith("completeRenaming", event);
+  });
 });
