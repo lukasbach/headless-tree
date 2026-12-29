@@ -1,4 +1,4 @@
-import { HotkeysConfig, TreeInstance } from "../../types/core";
+import { CustomHotkeysConfig, TreeInstance } from "../../types/core";
 import { HotkeyConfig, HotkeysCoreDataRef } from "./types";
 
 // e.code may be empty or "Unidentified" on mobile virtual keyboards
@@ -64,12 +64,21 @@ const testHotkeyMatch = (
 const findHotkeyMatch = (
   pressedKeys: Set<string>,
   tree: TreeInstance<any>,
-  config1: HotkeysConfig<any>,
-  config2: HotkeysConfig<any>,
+  overrides?: CustomHotkeysConfig<any>,
 ) => {
-  return Object.entries({ ...config1, ...config2 }).find(([, hotkey]) =>
-    testHotkeyMatch(pressedKeys, tree, hotkey),
-  )?.[0] as keyof HotkeysConfig<any> | undefined;
+  const hotkeys: Record<string, HotkeyConfig<any>> = {
+    ...tree.getHotkeyPresets(),
+  };
+  for (const [name, override] of Object.entries(overrides ?? {})) {
+    hotkeys[name] = { ...hotkeys[name], ...override };
+  }
+
+  return Object.entries(hotkeys).find(
+    ([, hotkey]) =>
+      hotkey.hotkey &&
+      typeof hotkey.handler === "function" &&
+      testHotkeyMatch(pressedKeys, tree, hotkey),
+  );
 };
 
 export const hotkeysCoreController = {
@@ -103,12 +112,7 @@ export const hotkeysCoreController = {
       dataRef.current.pressedKeys.add(resolvedCode);
     }
 
-    const hotkeyName = findHotkeyMatch(
-      dataRef.current.pressedKeys,
-      tree,
-      tree.getHotkeyPresets(),
-      hotkeys as HotkeysConfig<any>,
-    );
+    const match = findHotkeyMatch(dataRef.current.pressedKeys, tree, hotkeys);
 
     if (releaseAfterDispatch && resolvedCode) {
       // JS respects composite keydowns while input elements are focused, and
@@ -116,19 +120,11 @@ export const hotkeysCoreController = {
       dataRef.current.pressedKeys.delete(resolvedCode);
     }
 
-    if (!hotkeyName) {
+    if (!match) {
       return;
     }
 
-    const hotkeyConfig: HotkeyConfig<any> = {
-      ...tree.getHotkeyPresets()[hotkeyName],
-      ...hotkeys?.[hotkeyName],
-    };
-
-    if (!hotkeyConfig) {
-      return;
-    }
-
+    const [hotkeyName, hotkeyConfig] = match;
     if (!hotkeyConfig.allowWhenInputFocused && isInputFocused) {
       return;
     }
